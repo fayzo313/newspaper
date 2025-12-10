@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "36642286432",
+    "project_id": "newspaper-10d3d",
+    "storage_bucket": "newspaper-10d3d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:36642286432:android:a70f5aaa658c514c0bcc05",
+        "android_client_info": {
+          "package_name": "com.example.news_paper"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCpTEMY_RJxTq3vJC4PVaVqY8wc9-Kp45k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -19,6 +19,25 @@ class CustomerService {
       return [];
     }
   }
+  Future<void> updateTransaction(String customerId, Transaction updatedTx) async {
+    // 1) Get customer (you already have getCustomerStream in your service)
+    final customer = await getCustomerStream(customerId).first;
+
+    if (customer == null) {
+      throw Exception('Customer not found');
+    }
+
+    // 2) Replace transaction by ID (NOT ADD)
+    final updatedList = customer.transactions.map((t) {
+      if (t.id == updatedTx.id) return updatedTx; // ✅ replace
+      return t;
+    }).toList();
+
+    // 3) Save updated customer (you already have updateCustomer)
+    final updatedCustomer = customer.copyWith(transactions: updatedList);
+
+    await updateCustomer(updatedCustomer);
+  }
 
   // Stream customers for real-time updates
   Stream<List<Customer>> getCustomersStream() {

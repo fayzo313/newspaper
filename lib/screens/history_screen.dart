@@ -21,6 +21,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   final SettingsService _settingsService = SettingsService();
   List<Customer> _allCustomers = [];
   List<Customer> _filteredCustomers = [];
+  Map<String, double> _cumulativeBalances = {};
   DateTime? _startDate;
   DateTime? _endDate;
   bool _isLoading = true;
@@ -44,42 +45,83 @@ class _HistoryScreenState extends State<HistoryScreen> {
     });
   }
 
+  bool _isTransactionInRange(Transaction transaction) {
+    final transactionDate = DateTime(
+      transaction.date.year,
+      transaction.date.month,
+      transaction.date.day,
+    );
+
+    if (_startDate != null && _endDate != null) {
+      final start = DateTime(
+        _startDate!.year,
+        _startDate!.month,
+        _startDate!.day,
+      );
+      final end = DateTime(_endDate!.year, _endDate!.month, _endDate!.day);
+      return transactionDate.isAfter(start.subtract(const Duration(days: 1))) &&
+          transactionDate.isBefore(end.add(const Duration(days: 1)));
+    } else if (_startDate != null) {
+      final start = DateTime(
+        _startDate!.year,
+        _startDate!.month,
+        _startDate!.day,
+      );
+      return transactionDate.isAfter(start.subtract(const Duration(days: 1)));
+    } else if (_endDate != null) {
+      final end = DateTime(_endDate!.year, _endDate!.month, _endDate!.day);
+      return transactionDate.isBefore(end.add(const Duration(days: 1)));
+    }
+    return false;
+  }
+
+  // Get balance for a customer - uses cumulative balance when date filter is active
+  double _getBalance(Customer customer) {
+    if (_cumulativeBalances.containsKey(customer.id)) {
+      return _cumulativeBalances[customer.id]!;
+    }
+    return customer.getCurrentBalance(_globalPrice);
+  }
+
   void _applyDateFilter() {
     if (_startDate == null && _endDate == null) {
       setState(() {
         _filteredCustomers = _allCustomers;
+        _cumulativeBalances = {};
       });
       return;
     }
 
+    final endDate = _endDate ?? DateTime.now();
+    final end = DateTime(endDate.year, endDate.month, endDate.day);
+
     setState(() {
-      _filteredCustomers = _allCustomers.where((customer) {
-        if (customer.transactions.isEmpty) return false;
+      _cumulativeBalances = {};
+      _filteredCustomers = _allCustomers
+          .map((customer) {
+            // Filter transactions within the selected date range (for bought/returned/received columns)
+            final filteredTransactions = customer.transactions
+                .where((t) => _isTransactionInRange(t))
+                .toList();
+            if (filteredTransactions.isEmpty) return null;
 
-        final hasTransactionInRange = customer.transactions.any((transaction) {
-          final transactionDate = DateTime(
-            transaction.date.year,
-            transaction.date.month,
-            transaction.date.day,
-          );
+            // Calculate cumulative balance using ALL transactions up to end date
+            // This ensures "Pending money" shows the correct historical balance
+            final cumulativeTransactions = customer.transactions.where((t) {
+              final td = DateTime(t.date.year, t.date.month, t.date.day);
+              return td.isBefore(end.add(const Duration(days: 1)));
+            }).toList();
+            final tempCustomer = customer.copyWith(
+              transactions: cumulativeTransactions,
+            );
+            _cumulativeBalances[customer.id] = tempCustomer.getCurrentBalance(
+              _globalPrice,
+            );
 
-          if (_startDate != null && _endDate != null) {
-            final start = DateTime(_startDate!.year, _startDate!.month, _startDate!.day);
-            final end = DateTime(_endDate!.year, _endDate!.month, _endDate!.day);
-            return transactionDate.isAfter(start.subtract(const Duration(days: 1))) &&
-                transactionDate.isBefore(end.add(const Duration(days: 1)));
-          } else if (_startDate != null) {
-            final start = DateTime(_startDate!.year, _startDate!.month, _startDate!.day);
-            return transactionDate.isAfter(start.subtract(const Duration(days: 1)));
-          } else if (_endDate != null) {
-            final end = DateTime(_endDate!.year, _endDate!.month, _endDate!.day);
-            return transactionDate.isBefore(end.add(const Duration(days: 1)));
-          }
-          return false;
-        });
-
-        return hasTransactionInRange;
-      }).toList();
+            return customer.copyWith(transactions: filteredTransactions);
+          })
+          .whereType<Customer>()
+          .toList();
     });
   }
 
@@ -118,6 +160,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       _startDate = null;
       _endDate = null;
       _filteredCustomers = _allCustomers;
+      _cumulativeBalances = {};
     });
   }
 
@@ -128,9 +171,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   Future<void> _printReceipt() async {
     final pdf = await _generatePdf();
-    await Printing.layoutPdf(
-      onLayout: (PdfPageFormat format) async => pdf,
-    );
+    await Printing.layoutPdf(onLayout: (PdfPageFormat format) async => pdf);
   }
 
   String _generateReceiptText() {
@@ -146,7 +187,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
     if (_startDate != null || _endDate != null) {
       buffer.writeln('Filter Period:');
       if (_startDate != null) {
-        buffer.writeln('  From: ${DateFormat('dd/MM/yyyy').format(_startDate!)}');
+        buffer.writeln(
+          '  From: ${DateFormat('dd/MM/yyyy').format(_startDate!)}',
+        );
       }
       if (_endDate != null) {
         buffer.writeln('  To: ${DateFormat('dd/MM/yyyy').format(_endDate!)}');
@@ -163,17 +206,23 @@ class _HistoryScreenState extends State<HistoryScreen> {
     double totalPaid = 0;
 
     for (final customer in _filteredCustomers) {
-      final balance = customer.getCurrentBalance(_globalPrice);
+      final balance = _getBalance(customer);
       final isOwed = balance > 0;
 
       buffer.writeln('───────────────────────────────────');
       buffer.writeln('Customer: ${customer.name}');
       buffer.writeln('Phone: ${customer.phoneNumber}');
-      buffer.writeln('Current Papers: ${customer.totalNewspapersBought - customer.totalNewspapersReturned}');
+      buffer.writeln(
+        'Current Papers: ${customer.totalNewspapersBought - customer.totalNewspapersReturned}',
+      );
       buffer.writeln('Total Bought: ${customer.totalNewspapersBought}');
       buffer.writeln('Total Returned: ${customer.totalNewspapersReturned}');
-      buffer.writeln('Total Payment: Rs ${customer.totalPaymentReceived.toStringAsFixed(2)}');
-      buffer.writeln('Balance: ${isOwed ? "To Pay" : "Pending"} Rs ${balance.abs().toStringAsFixed(2)}');
+      buffer.writeln(
+        'Total Payment: Rs ${customer.totalPaymentReceived.toStringAsFixed(2)}',
+      );
+      buffer.writeln(
+        'Balance: ${isOwed ? "To Pay" : "Pending"} Rs ${balance.abs().toStringAsFixed(2)}',
+      );
       buffer.writeln('');
 
       if (isOwed) {
@@ -191,7 +240,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
     buffer.writeln('Total Pending: Rs ${totalPaid.toStringAsFixed(2)}');
     buffer.writeln('');
     buffer.writeln('═══════════════════════════════════');
-    buffer.writeln('Generated on: ${DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now())}');
+    buffer.writeln(
+      'Generated on: ${DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now())}',
+    );
     buffer.writeln('═══════════════════════════════════');
 
     return buffer.toString();
@@ -216,7 +267,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             totalNewspapers += customer.totalNewspapersBought;
             totalReturns += customer.totalNewspapersReturned;
             totalReceived += customer.totalPaymentReceived;
-            final balance = customer.getCurrentBalance(_globalPrice);
+            final balance = _getBalance(customer);
             if (balance > 0) {
               totalPending += balance; // Owed
             } else {
@@ -258,10 +309,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             pw.SizedBox(height: 20),
             // Table matching on-screen layout
             pw.Table(
-              border: pw.TableBorder.all(
-                color: PdfColors.blue700,
-                width: 1.5,
-              ),
+              border: pw.TableBorder.all(color: PdfColors.blue700, width: 1.5),
               columnWidths: {
                 0: const pw.FixedColumnWidth(40), // S.No.
                 1: const pw.FixedColumnWidth(120), // Name
@@ -273,22 +321,28 @@ class _HistoryScreenState extends State<HistoryScreen> {
               children: [
                 // Header row
                 pw.TableRow(
-                  decoration: const pw.BoxDecoration(
-                    color: PdfColors.blue700,
-                  ),
+                  decoration: const pw.BoxDecoration(color: PdfColors.blue700),
                   children: [
                     _pdfCell('S.No.', isHeader: true),
                     _pdfCell('Name', isHeader: true),
                     _pdfCell('No.\nNew', isHeader: true, isCentered: true),
                     _pdfCell('No.\n/', isHeader: true, isCentered: true),
-                    _pdfCell('Received\nmoney', isHeader: true, isCentered: true),
-                    _pdfCell('Pending\nmoney', isHeader: true, isCentered: true),
+                    _pdfCell(
+                      'Received\nmoney',
+                      isHeader: true,
+                      isCentered: true,
+                    ),
+                    _pdfCell(
+                      'Pending\nmoney',
+                      isHeader: true,
+                      isCentered: true,
+                    ),
                   ],
                 ),
                 // Data rows
                 ...List.generate(_filteredCustomers.length, (index) {
                   final customer = _filteredCustomers[index];
-                  final balance = customer.getCurrentBalance(_globalPrice);
+                  final balance = _getBalance(customer);
                   final isOwed = balance > 0;
                   final pendingAmount = balance.abs();
 
@@ -316,7 +370,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       _pdfCell(
                         'Rs ${pendingAmount.toStringAsFixed(0)}',
                         isCentered: true,
-                        textColor: isOwed ? PdfColors.red700 : PdfColors.green700,
+                        textColor: isOwed
+                            ? PdfColors.red700
+                            : PdfColors.green700,
                       ),
                     ],
                   );
@@ -326,10 +382,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   decoration: pw.BoxDecoration(
                     color: PdfColors.blue100,
                     border: pw.Border(
-                      top: pw.BorderSide(
-                        color: PdfColors.blue700,
-                        width: 2,
-                      ),
+                      top: pw.BorderSide(color: PdfColors.blue700, width: 2),
                     ),
                   ),
                   children: [
@@ -394,14 +447,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }) {
     return pw.Container(
       padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-      alignment:
-          isCentered ? pw.Alignment.center : pw.Alignment.centerLeft,
+      alignment: isCentered ? pw.Alignment.center : pw.Alignment.centerLeft,
       child: pw.Text(
         text,
         textAlign: isCentered ? pw.TextAlign.center : pw.TextAlign.left,
         style: pw.TextStyle(
           color: textColor ?? (isHeader ? PdfColors.white : PdfColors.black),
-          fontWeight: fontWeight ??
+          fontWeight:
+              fontWeight ??
               (isHeader ? pw.FontWeight.bold : pw.FontWeight.normal),
           fontSize: isHeader ? 9 : 8,
         ),
@@ -459,7 +512,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                     Text(
                                       _startDate == null
                                           ? 'Start Date'
-                                          : DateFormat('dd/MM/yyyy').format(_startDate!),
+                                          : DateFormat(
+                                              'dd/MM/yyyy',
+                                            ).format(_startDate!),
                                       style: TextStyle(
                                         color: _startDate == null
                                             ? Colors.grey
@@ -488,7 +543,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                     Text(
                                       _endDate == null
                                           ? 'End Date'
-                                          : DateFormat('dd/MM/yyyy').format(_endDate!),
+                                          : DateFormat(
+                                              'dd/MM/yyyy',
+                                            ).format(_endDate!),
                                       style: TextStyle(
                                         color: _endDate == null
                                             ? Colors.grey
@@ -530,13 +587,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         ),
                         _SummaryItem(
                           label: 'Amount Due',
-                          value: 'Rs ${_filteredCustomers.where((c) => c.getCurrentBalance(_globalPrice) > 0).fold(0.0, (sum, c) => sum + c.getCurrentBalance(_globalPrice)).toStringAsFixed(0)}',
+                          value:
+                              'Rs ${_filteredCustomers.where((c) => _getBalance(c) > 0).fold(0.0, (sum, c) => sum + _getBalance(c)).toStringAsFixed(0)}',
                           icon: Icons.arrow_upward,
                           color: Colors.red,
                         ),
                         _SummaryItem(
                           label: 'Total Pending',
-                          value: 'Rs ${_filteredCustomers.where((c) => c.getCurrentBalance(_globalPrice) <= 0).fold(0.0, (sum, c) => sum + c.getCurrentBalance(_globalPrice).abs()).toStringAsFixed(0)}',
+                          value:
+                              'Rs ${_filteredCustomers.where((c) => _getBalance(c) <= 0).fold(0.0, (sum, c) => sum + _getBalance(c).abs()).toStringAsFixed(0)}',
                           icon: Icons.arrow_downward,
                           color: Colors.green,
                         ),
@@ -599,7 +658,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       totalNewspapers += customer.totalNewspapersBought;
       totalReturns += customer.totalNewspapersReturned;
       totalReceived += customer.totalPaymentReceived;
-      final balance = customer.getCurrentBalance(_globalPrice);
+      final balance = _getBalance(customer);
       if (balance > 0) {
         totalPending += balance; // Owed
       } else {
@@ -608,16 +667,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
     }
 
     final totalWidth = MediaQuery.of(context).size.width - 16;
-    
+
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Container(
         width: totalWidth > 540 ? totalWidth : 540,
         child: Table(
-          border: TableBorder.all(
-            color: Colors.blue.shade700,
-            width: 1.5,
-          ),
+          border: TableBorder.all(color: Colors.blue.shade700, width: 1.5),
           columnWidths: {
             0: const FixedColumnWidth(50), // S.No.
             1: const FixedColumnWidth(120), // Name
@@ -627,63 +683,104 @@ class _HistoryScreenState extends State<HistoryScreen> {
             5: const FixedColumnWidth(110), // Pending money
           },
           children: [
-        // Header Row
-        TableRow(
-          decoration: BoxDecoration(
-            color: Colors.blue.shade700,
-          ),
-          children: [
-            _buildTableCell('S.No.', isHeader: true),
-            _buildTableCell('Name', isHeader: true),
-            _buildTableCell('No.\nNew', isHeader: true, isCentered: true),
-            _buildTableCell('No.\n/', isHeader: true, isCentered: true),
-            _buildTableCell('Received\nmoney', isHeader: true, isCentered: true),
-            _buildTableCell('Pending\nmoney', isHeader: true, isCentered: true),
-          ],
-        ),
-        // Data Rows
-        ...List.generate(_filteredCustomers.length, (index) {
-          final customer = _filteredCustomers[index];
-          final balance = customer.getCurrentBalance(_globalPrice);
-          final isOwed = balance > 0;
-          final pendingAmount = balance.abs();
+            // Header Row
+            TableRow(
+              decoration: BoxDecoration(color: Colors.blue.shade700),
+              children: [
+                _buildTableCell('S.No.', isHeader: true),
+                _buildTableCell('Name', isHeader: true),
+                _buildTableCell('No.\nNew', isHeader: true, isCentered: true),
+                _buildTableCell('No.\n/', isHeader: true, isCentered: true),
+                _buildTableCell(
+                  'Received\nmoney',
+                  isHeader: true,
+                  isCentered: true,
+                ),
+                _buildTableCell(
+                  'Pending\nmoney',
+                  isHeader: true,
+                  isCentered: true,
+                ),
+              ],
+            ),
+            // Data Rows
+            ...List.generate(_filteredCustomers.length, (index) {
+              final customer = _filteredCustomers[index];
+              final balance = _getBalance(customer);
+              final isOwed = balance > 0;
+              final pendingAmount = balance.abs();
 
-          return TableRow(
-            decoration: BoxDecoration(
-              color: index % 2 == 0 ? Colors.white : Colors.grey.shade50,
-            ),
-            children: [
-              _buildTableCell('${index + 1}', isCentered: true),
-              _buildTableCell(customer.name),
-              _buildTableCell('${customer.totalNewspapersBought}', isCentered: true),
-              _buildTableCell('${customer.totalNewspapersReturned}', isCentered: true),
-              _buildTableCell('Rs ${customer.totalPaymentReceived.toStringAsFixed(0)}', isCentered: true),
-              _buildTableCell(
-                'Rs ${pendingAmount.toStringAsFixed(0)}',
-                isCentered: true,
-                textColor: isOwed ? Colors.red.shade700 : Colors.green.shade700,
+              return TableRow(
+                decoration: BoxDecoration(
+                  color: index % 2 == 0 ? Colors.white : Colors.grey.shade50,
+                ),
+                children: [
+                  _buildTableCell('${index + 1}', isCentered: true),
+                  _buildTableCell(customer.name),
+                  _buildTableCell(
+                    '${customer.totalNewspapersBought}',
+                    isCentered: true,
+                  ),
+                  _buildTableCell(
+                    '${customer.totalNewspapersReturned}',
+                    isCentered: true,
+                  ),
+                  _buildTableCell(
+                    'Rs ${customer.totalPaymentReceived.toStringAsFixed(0)}',
+                    isCentered: true,
+                  ),
+                  _buildTableCell(
+                    'Rs ${pendingAmount.toStringAsFixed(0)}',
+                    isCentered: true,
+                    textColor: isOwed
+                        ? Colors.red.shade700
+                        : Colors.green.shade700,
+                  ),
+                ],
+              );
+            }),
+            // Total Row
+            TableRow(
+              decoration: BoxDecoration(
+                color: Colors.blue.shade100,
+                border: Border(
+                  top: BorderSide(color: Colors.blue.shade700, width: 2),
+                ),
               ),
-            ],
-          );
-        }),
-        // Total Row
-        TableRow(
-          decoration: BoxDecoration(
-            color: Colors.blue.shade100,
-            border: Border(
-              top: BorderSide(color: Colors.blue.shade700, width: 2),
+              children: [
+                _buildTableCell(
+                  'Total',
+                  isHeader: true,
+                  fontWeight: FontWeight.bold,
+                ),
+                _buildTableCell('', isHeader: true),
+                _buildTableCell(
+                  '$totalNewspapers',
+                  isHeader: true,
+                  isCentered: true,
+                  fontWeight: FontWeight.bold,
+                ),
+                _buildTableCell(
+                  '$totalReturns',
+                  isHeader: true,
+                  isCentered: true,
+                  fontWeight: FontWeight.bold,
+                ),
+                _buildTableCell(
+                  'Rs ${totalReceived.toStringAsFixed(0)}',
+                  isHeader: true,
+                  isCentered: true,
+                  fontWeight: FontWeight.bold,
+                ),
+                _buildTableCell(
+                  'Rs ${totalPending.toStringAsFixed(0)}',
+                  isHeader: true,
+                  isCentered: true,
+                  fontWeight: FontWeight.bold,
+                ),
+              ],
             ),
-          ),
-          children: [
-            _buildTableCell('Total', isHeader: true, fontWeight: FontWeight.bold),
-            _buildTableCell('', isHeader: true),
-            _buildTableCell('$totalNewspapers', isHeader: true, isCentered: true, fontWeight: FontWeight.bold),
-            _buildTableCell('$totalReturns', isHeader: true, isCentered: true, fontWeight: FontWeight.bold),
-            _buildTableCell('Rs ${totalReceived.toStringAsFixed(0)}', isHeader: true, isCentered: true, fontWeight: FontWeight.bold),
-            _buildTableCell('Rs ${totalPending.toStringAsFixed(0)}', isHeader: true, isCentered: true, fontWeight: FontWeight.bold),
           ],
-        ),
-      ],
         ),
       ),
     );
@@ -704,7 +801,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
         textAlign: isCentered ? TextAlign.center : TextAlign.left,
         style: TextStyle(
           color: textColor ?? (isHeader ? Colors.white : Colors.black),
-          fontWeight: fontWeight ?? (isHeader ? FontWeight.bold : FontWeight.normal),
+          fontWeight:
+              fontWeight ?? (isHeader ? FontWeight.bold : FontWeight.normal),
           fontSize: isHeader ? 13 : 12,
         ),
       ),
@@ -741,14 +839,9 @@ class _SummaryItem extends StatelessWidget {
         ),
         Text(
           label,
-          style: TextStyle(
-            fontSize: 12,
-            color: Colors.grey.shade700,
-          ),
+          style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
         ),
       ],
     );
   }
 }
-
-

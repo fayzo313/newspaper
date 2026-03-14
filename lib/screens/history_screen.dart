@@ -1,6 +1,8 @@
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:printing/printing.dart';
 import 'package:pdf/pdf.dart';
@@ -165,87 +167,19 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   Future<void> _shareReceipt() async {
-    final receipt = _generateReceiptText();
-    await Share.share(receipt, subject: 'Salam News Agency Receipt');
+    final pdfBytes = await _generatePdf();
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/salam_news_agency_receipt.pdf');
+    await file.writeAsBytes(pdfBytes);
+    await Share.shareXFiles(
+      [XFile(file.path, mimeType: 'application/pdf')],
+      subject: 'Salam News Agency Receipt',
+    );
   }
 
   Future<void> _printReceipt() async {
     final pdf = await _generatePdf();
     await Printing.layoutPdf(onLayout: (PdfPageFormat format) async => pdf);
-  }
-
-  String _generateReceiptText() {
-    final buffer = StringBuffer();
-    buffer.writeln('═══════════════════════════════════');
-    buffer.writeln('      SALAM NEWS AGENCY RECEIPT');
-    buffer.writeln('═══════════════════════════════════');
-    buffer.writeln('');
-    buffer.writeln('Date: ${DateFormat('dd/MM/yyyy').format(DateTime.now())}');
-    buffer.writeln('Price per Paper: Rs ${_globalPrice.toStringAsFixed(2)}');
-    buffer.writeln('');
-
-    if (_startDate != null || _endDate != null) {
-      buffer.writeln('Filter Period:');
-      if (_startDate != null) {
-        buffer.writeln(
-          '  From: ${DateFormat('dd/MM/yyyy').format(_startDate!)}',
-        );
-      }
-      if (_endDate != null) {
-        buffer.writeln('  To: ${DateFormat('dd/MM/yyyy').format(_endDate!)}');
-      }
-      buffer.writeln('');
-    }
-
-    buffer.writeln('═══════════════════════════════════');
-    buffer.writeln('CUSTOMER DETAILS');
-    buffer.writeln('═══════════════════════════════════');
-    buffer.writeln('');
-
-    double totalOwed = 0;
-    double totalPaid = 0;
-
-    for (final customer in _filteredCustomers) {
-      final balance = _getBalance(customer);
-      final isOwed = balance > 0;
-
-      buffer.writeln('───────────────────────────────────');
-      buffer.writeln('Customer: ${customer.name}');
-      buffer.writeln('Phone: ${customer.phoneNumber}');
-      buffer.writeln(
-        'Current Papers: ${customer.totalNewspapersBought - customer.totalNewspapersReturned}',
-      );
-      buffer.writeln('Total Bought: ${customer.totalNewspapersBought}');
-      buffer.writeln('Total Returned: ${customer.totalNewspapersReturned}');
-      buffer.writeln(
-        'Total Payment: Rs ${customer.totalPaymentReceived.toStringAsFixed(2)}',
-      );
-      buffer.writeln(
-        'Balance: ${isOwed ? "To Pay" : "Pending"} Rs ${balance.abs().toStringAsFixed(2)}',
-      );
-      buffer.writeln('');
-
-      if (isOwed) {
-        totalOwed += balance;
-      } else {
-        totalPaid += balance.abs();
-      }
-    }
-
-    buffer.writeln('═══════════════════════════════════');
-    buffer.writeln('SUMMARY');
-    buffer.writeln('═══════════════════════════════════');
-    buffer.writeln('Total Customers: ${_filteredCustomers.length}');
-    buffer.writeln('Total Amount Due: Rs ${totalOwed.toStringAsFixed(2)}');
-    buffer.writeln('Total Pending: Rs ${totalPaid.toStringAsFixed(2)}');
-    buffer.writeln('');
-    buffer.writeln('═══════════════════════════════════');
-    buffer.writeln(
-      'Generated on: ${DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now())}',
-    );
-    buffer.writeln('═══════════════════════════════════');
-
-    return buffer.toString();
   }
 
   Future<Uint8List> _generatePdf() async {

@@ -17,3 +17,4 @@ samples, guidance on mobile development, and a full API reference.
 # newspaper
 # salam_news
 # news_salam
+# news_salam

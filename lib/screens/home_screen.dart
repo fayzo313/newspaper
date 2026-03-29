@@ -15,15 +15,19 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  // ── Design tokens ──────────────────────────────────────────────────
+  static const _primary = Color(0xFF1E3A8A);
+  static const _primaryLight = Color(0xFF2563EB);
+  static const _surface = Color(0xFFF1F5F9);
+  static const _cardBg = Colors.white;
+  static const _danger = Color(0xFFDC2626);
+  static const _success = Color(0xFF16A34A);
+  static const _todayAccent = Color(0xFF0D9488); // M3 teal tertiary
+
   final CustomerService _customerService = CustomerService();
   final SettingsService _settingsService = SettingsService();
   final TextEditingController _searchController = TextEditingController();
   String _appliedQuery = '';
-
-  @override
-  void initState() {
-    super.initState();
-  }
 
   @override
   void dispose() {
@@ -31,59 +35,72 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
+  bool _hasActivityToday(Customer customer) {
+    final now = DateTime.now();
+    return customer.transactions.any(
+      (t) =>
+          t.date.year == now.year &&
+          t.date.month == now.month &&
+          t.date.day == now.day,
+    );
+  }
+
   List<Customer> _filterCustomers(List<Customer> customers, String query) {
     final trimmed = query.trim().toLowerCase();
-    if (trimmed.isEmpty) {
-      return List<Customer>.from(customers);
-    }
-    // If the query is a number, treat it as serial number (S.No. in list)
+    if (trimmed.isEmpty) return List<Customer>.from(customers);
     final serial = int.tryParse(trimmed);
     if (serial != null) {
-      if (serial >= 1 && serial <= customers.length) {
+      if (serial >= 1 && serial <= customers.length)
         return [customers[serial - 1]];
-      }
       return [];
     }
-
-    // Otherwise, search by name
     return customers
-        .where((customer) => customer.name.toLowerCase().contains(trimmed))
+        .where((c) => c.name.toLowerCase().contains(trimmed))
         .toList();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: _surface,
       appBar: AppBar(
-        title: const Text('Salam News Agency',style: TextStyle(fontWeight: FontWeight.bold),),
-        backgroundColor: Colors.blue.shade700,
-        foregroundColor: Colors.white,
-        elevation: 2,
+        elevation: 0,
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [_primary, _primaryLight],
+            ),
+          ),
+        ),
+        title: const Text(
+          'Salam News Agency',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.3,
+          ),
+        ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.history),
+          _AppBarBtn(
+            icon: Icons.history_rounded,
             tooltip: 'History & Reports',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const HistoryScreen(),
-                ),
-              );
-            },
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const HistoryScreen()),
+            ),
           ),
-          IconButton(
-            icon: const Icon(Icons.admin_panel_settings),
+          _AppBarBtn(
+            icon: Icons.admin_panel_settings_rounded,
             tooltip: 'Admin Settings',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const AdminScreen(),
-                ),
-              );
-            },
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const AdminScreen()),
+            ),
           ),
+          const SizedBox(width: 4),
         ],
       ),
       body: StreamBuilder<double>(
@@ -93,12 +110,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
           return StreamBuilder<List<Customer>>(
             stream: _customerService.getCustomersStream(),
-            builder: (context, customersSnapshot) {
-              if (customersSnapshot.connectionState == ConnectionState.waiting) {
+            builder: (context, snap) {
+              if (snap.connectionState == ConnectionState.waiting) {
                 return const Center(child: CircularProgressIndicator());
               }
-
-              if (customersSnapshot.hasError) {
+              if (snap.hasError) {
                 return Center(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -123,69 +139,92 @@ class _HomeScreenState extends State<HomeScreen> {
                 );
               }
 
-              final customers = customersSnapshot.data ?? [];
-              final filteredCustomers = _filterCustomers(
-                customers,
-                _appliedQuery,
-              );
+              final customers = snap.data ?? [];
+              final filtered = _filterCustomers(customers, _appliedQuery);
 
               return Column(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  // ── Search bar ──
+                  Container(
+                    color: Colors.white,
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                     child: TextField(
                       controller: _searchController,
+                      onSubmitted: (v) => setState(() => _appliedQuery = v),
                       decoration: InputDecoration(
-                        prefixIcon: const Icon(Icons.search),
-                        hintText: 'Search by name or serial number',
+                        prefixIcon: const Icon(
+                          Icons.search_rounded,
+                          color: Color(0xFF94A3B8),
+                        ),
+                        hintText: 'Search by name or serial number…',
+                        hintStyle: const TextStyle(
+                          color: Color(0xFF94A3B8),
+                          fontSize: 14,
+                        ),
                         suffixIcon: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             if (_appliedQuery.isNotEmpty)
                               IconButton(
-                                icon: const Icon(Icons.clear),
-                                tooltip: 'Clear',
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  size: 18,
+                                  color: Color(0xFF94A3B8),
+                                ),
                                 onPressed: () {
                                   _searchController.clear();
-                                  setState(() {
-                                    _appliedQuery = '';
-                                  });
+                                  setState(() => _appliedQuery = '');
                                 },
                               ),
                             IconButton(
-                              icon: const Icon(Icons.arrow_forward),
-                              tooltip: 'Search',
-                              onPressed: () {
-                                setState(() {
-                                  _appliedQuery = _searchController.text;
-                                });
-                              },
+                              icon: const Icon(
+                                Icons.arrow_forward_rounded,
+                                size: 18,
+                                color: _primaryLight,
+                              ),
+                              onPressed: () => setState(
+                                () => _appliedQuery = _searchController.text,
+                              ),
                             ),
                           ],
                         ),
                         filled: true,
-                        fillColor: Colors.grey.shade100,
+                        fillColor: _surface,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 13,
+                        ),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
                           borderSide: BorderSide.none,
                         ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
                       ),
                     ),
                   ),
+
+                  // ── Customer count strip ──
+                  if (customers.isNotEmpty)
+                    Container(
+                      width: double.infinity,
+                      color: Colors.white,
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                      child: Text(
+                        '${filtered.length} customer${filtered.length == 1 ? '' : 's'}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
+                    ),
+
+                  const SizedBox(height: 4),
+
+                  // ── List ──
                   Expanded(
                     child: RefreshIndicator(
-                      onRefresh: () async {
-                        // Force refresh by rebuilding
-                        setState(() {});
-                      },
-                      child: _buildCustomerList(
-                        filteredCustomers,
-                        globalPrice,
-                      ),
+                      onRefresh: () async => setState(() {}),
+                      child: _buildList(filtered, customers, globalPrice),
                     ),
                   ),
                 ],
@@ -194,45 +233,49 @@ class _HomeScreenState extends State<HomeScreen> {
           );
         },
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => const AddCustomerScreen(),
-            ),
-          );
-        },
-        backgroundColor: Colors.blue.shade700,
-        child: const Icon(Icons.add, color: Colors.white),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const AddCustomerScreen()),
+        ),
+        backgroundColor: _primary,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.person_add_alt_1_rounded),
+        label: const Text(
+          'Add Customer',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
       ),
     );
   }
 
-  Widget _buildCustomerList(List<Customer> customers, double globalPrice) {
-    if (customers.isEmpty && _searchController.text.isEmpty) {
+  Widget _buildList(
+    List<Customer> filtered,
+    List<Customer> all,
+    double globalPrice,
+  ) {
+    if (all.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           const SizedBox(height: 80),
-          _buildMessage(
-            icon: Icons.people_outline,
+          _emptyState(
+            icon: Icons.people_outline_rounded,
             title: 'No customers yet',
-            subtitle: 'Tap the + button to add your first customer',
+            subtitle: 'Tap "Add Customer" to get started',
           ),
         ],
       );
     }
-
-    if (customers.isEmpty) {
+    if (filtered.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         children: [
-          _buildMessage(
-            icon: Icons.search_off,
+          const SizedBox(height: 80),
+          _emptyState(
+            icon: Icons.search_off_rounded,
             title: 'No matching customers',
-            subtitle: 'Try a different name.',
+            subtitle: 'Try a different name or serial number',
           ),
         ],
       );
@@ -240,102 +283,182 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return ListView.builder(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(8),
-      itemCount: customers.length,
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 100),
+      itemCount: filtered.length,
       itemBuilder: (context, index) {
-        final customer = customers[index];
+        final customer = filtered[index];
+        final serialIndex = all.indexOf(customer);
+        final serial = serialIndex + 1;
         final balance = customer.getCurrentBalance(globalPrice);
         final isOwed = balance > 0;
+        final isToday = _hasActivityToday(customer);
 
-        return Card(
-          margin: const EdgeInsets.symmetric(
-            horizontal: 8,
-            vertical: 4,
-          ),
-          elevation: 2,
-          child: ListTile(
-            leading: CircleAvatar(
-              backgroundColor:
-                  isOwed ? Colors.red.shade100 : Colors.green.shade100,
-              child: Icon(
-                Icons.person,
-                color: isOwed ? Colors.red.shade700 : Colors.green.shade700,
-              ),
-            ),
-            title: Text(
-              '${index + 1}. ${customer.name}',
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 16,
-              ),
-            ),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 4),
-                Text(
-                  customer.phoneNumber,
-                  style: TextStyle(
-                    color: Colors.grey.shade600,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Icon(
-                      isOwed ? Icons.arrow_upward : Icons.arrow_downward,
-                      size: 14,
-                      color: isOwed
-                          ? Colors.red.shade700
-                          : Colors.green.shade700,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      isOwed
-                          ? 'To Pay: Rs ${balance.toStringAsFixed(2)}'
-                          : 'Paid: Rs ${balance.abs().toStringAsFixed(2)}',
-                      style: TextStyle(
-                        color: isOwed
-                            ? Colors.red.shade700
-                            : Colors.green.shade700,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            trailing: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  '${customer.totalNewspapersBought - customer.totalNewspapersReturned} papers',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.grey.shade600,
-                  ),
-                ),
-                const Icon(Icons.chevron_right),
-              ],
-            ),
-            onTap: () {
-              Navigator.push(
+        final accentColor = isOwed ? _danger : _success;
+
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Material(
+            color: _cardBg,
+            borderRadius: BorderRadius.circular(14),
+            elevation: 2,
+            shadowColor: Colors.black.withValues(alpha: 0.08),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (context) => CustomerDetailScreen(
-                    customerId: customer.id,
+                  builder: (_) => CustomerDetailScreen(customerId: customer.id),
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Left accent bar
+                      Container(width: 4, color: accentColor),
+
+                      // Content
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              // Serial badge
+                              Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  color: accentColor.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  '$serial',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                    color: accentColor,
+                                  ),
+                                ),
+                              ),
+
+                              const SizedBox(width: 12),
+
+                              // Name, phone, balance
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      customer.name,
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF0F172A),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      customer.phoneNumber,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: Color(0xFF64748B),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 5),
+                                    Row(
+                                      children: [
+                                        Icon(
+                                          isOwed
+                                              ? Icons.arrow_upward_rounded
+                                              : Icons.arrow_downward_rounded,
+                                          size: 12,
+                                          color: accentColor,
+                                        ),
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          isOwed
+                                              ? 'To Pay: Rs ${balance.toStringAsFixed(2)}'
+                                              : 'Advance: Rs ${balance.abs().toStringAsFixed(2)}',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: accentColor,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+
+                              // Right side: today badge + papers + chevron
+                              Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  // Today badge (always visible)
+                                  Container(
+                                    margin: const EdgeInsets.only(bottom: 5),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isToday
+                                          ? _todayAccent
+                                          : Colors.grey.shade300,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      isToday
+                                          ? '✓  Billed Today'
+                                          : 'Not Billed',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: isToday
+                                            ? Colors.white
+                                            : Colors.grey.shade600,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${customer.totalNewspapersBought - customer.totalNewspapersReturned} papers',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: Color(0xFF94A3B8),
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  const Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 18,
+                                    color: Color(0xFFCBD5E1),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              );
-            },
+              ),
+            ),
           ),
         );
       },
     );
   }
 
-  Widget _buildMessage({
+  Widget _emptyState({
     required IconData icon,
     required String title,
     required String subtitle,
@@ -344,29 +467,69 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            icon,
-            size: 64,
-            color: Colors.grey.shade400,
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.06),
+                  blurRadius: 20,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Icon(icon, size: 48, color: const Color(0xFF94A3B8)),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
           Text(
             title,
-            style: TextStyle(
-              fontSize: 18,
-              color: Colors.grey.shade600,
+            style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF475569),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             subtitle,
-            style: TextStyle(
-              fontSize: 14,
-              color: Colors.grey.shade500,
-            ),
+            style: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
             textAlign: TextAlign.center,
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ── AppBar icon button ─────────────────────────────────────────────────────
+class _AppBarBtn extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+  const _AppBarBtn({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onPressed,
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.15),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, color: Colors.white, size: 20),
+        ),
       ),
     );
   }

@@ -3,70 +3,62 @@ class Customer {
   final String name;
   final String phoneNumber;
   final List<Transaction> transactions;
+  final int dailyOrder;      // default papers per day
+  final int tomorrowOrder;   // one-time scheduled quantity for tomorrow (resets after billing)
 
   Customer({
     required this.id,
     required this.name,
     required this.phoneNumber,
     required this.transactions,
+    this.dailyOrder = 0,
+    this.tomorrowOrder = 0,
   });
 
   // Calculate total newspapers bought
   int get totalNewspapersBought {
     return transactions
         .where((t) => t.type == TransactionType.purchase)
-        .fold(0, (sum, t) => sum + t.quantity);
+        .fold(0, (acc, t) => acc + t.quantity);
   }
 
   // Calculate total newspapers returned
   int get totalNewspapersReturned {
     return transactions
         .where((t) => t.type == TransactionType.return_)
-        .fold(0, (sum, t) => sum + t.quantity);
+        .fold(0, (acc, t) => acc + t.quantity);
   }
 
   // Calculate total payment received (only actual payments, not opening balance)
   double get totalPaymentReceived {
     return transactions
         .where((t) => t.type == TransactionType.payment)
-        .fold(0.0, (sum, t) => sum + t.amount);
+        .fold(0.0, (acc, t) => acc + t.amount);
   }
 
   // Get opening balance (pending balance from hard form)
-  // Positive = money already paid/available, Negative = money owed
   double get openingBalance {
     return transactions
         .where((t) => t.type == TransactionType.openingBalance)
-        .fold(0.0, (sum, t) => sum + t.amount);
+        .fold(0.0, (acc, t) => acc + t.amount);
   }
 
-  // Calculate current balance (money left with customer)
-  // Takes global price as parameter
-  // Formula: totalCost + opening - payments
-  // When customer buys newspapers, the money is ADDED to pending balance
-  // Pending balance: negative = money owed (adds to total), positive = money paid (reduces total)
   double getCurrentBalance(double globalPrice) {
     final totalCost = (totalNewspapersBought - totalNewspapersReturned) * globalPrice;
-    final payments = totalPaymentReceived;
-    final opening = openingBalance;
-    
-    // Formula: totalCost + opening - payments
-    // When customer purchases newspapers, the cost is ADDED
-    // Pending balance is ADDED to the total cost, then payments are subtracted
-    return totalCost + opening - payments;
+    return totalCost + openingBalance - totalPaymentReceived;
   }
 
-  // Convert to JSON for storage (backward compatibility - price field kept but not used)
   Map<String, dynamic> toJson() {
     return {
       'id': id,
       'name': name,
       'phoneNumber': phoneNumber,
       'transactions': transactions.map((t) => t.toJson()).toList(),
+      'dailyOrder': dailyOrder,
+      'tomorrowOrder': tomorrowOrder,
     };
   }
 
-  // Create from JSON (backward compatibility - price field ignored)
   factory Customer.fromJson(Map<String, dynamic> json) {
     return Customer(
       id: json['id'] as String,
@@ -76,21 +68,26 @@ class Customer {
               ?.map((t) => Transaction.fromJson(t as Map<String, dynamic>))
               .toList() ??
           [],
+      dailyOrder: json['dailyOrder'] as int? ?? 0,
+      tomorrowOrder: json['tomorrowOrder'] as int? ?? 0,
     );
   }
 
-  // Create a copy with updated fields
   Customer copyWith({
     String? id,
     String? name,
     String? phoneNumber,
     List<Transaction>? transactions,
+    int? dailyOrder,
+    int? tomorrowOrder,
   }) {
     return Customer(
       id: id ?? this.id,
       name: name ?? this.name,
       phoneNumber: phoneNumber ?? this.phoneNumber,
       transactions: transactions ?? this.transactions,
+      dailyOrder: dailyOrder ?? this.dailyOrder,
+      tomorrowOrder: tomorrowOrder ?? this.tomorrowOrder,
     );
   }
 }
@@ -144,4 +141,3 @@ class Transaction {
     );
   }
 }
-

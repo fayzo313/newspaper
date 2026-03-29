@@ -73,6 +73,8 @@ class CustomerService {
         'name': customer.name,
         'phoneNumber': customer.phoneNumber,
         'transactions': customer.transactions.map((t) => t.toJson()).toList(),
+        'dailyOrder': customer.dailyOrder,
+        'tomorrowOrder': customer.tomorrowOrder,
       });
     } catch (e) {
       rethrow;
@@ -86,10 +88,28 @@ class CustomerService {
         'name': customer.name,
         'phoneNumber': customer.phoneNumber,
         'transactions': customer.transactions.map((t) => t.toJson()).toList(),
+        'dailyOrder': customer.dailyOrder,
+        'tomorrowOrder': customer.tomorrowOrder,
       });
     } catch (e) {
       rethrow;
     }
+  }
+
+  // Update only the daily order quantity
+  Future<void> updateDailyOrder(String customerId, int qty) async {
+    await _firestore
+        .collection(_collectionName)
+        .doc(customerId)
+        .update({'dailyOrder': qty});
+  }
+
+  // Set tomorrow's scheduled order
+  Future<void> updateTomorrowOrder(String customerId, int qty) async {
+    await _firestore
+        .collection(_collectionName)
+        .doc(customerId)
+        .update({'tomorrowOrder': qty});
   }
 
   // Delete a customer

@@ -125,6 +125,22 @@ class _AdminScreenState extends State<AdminScreen> {
     }
   }
 
+  Future<void> _openChangeEditPasswordDialog() async {
+    final changed = await showDialog<bool>(
+      context: context,
+      builder: (_) => _ChangeEditPasswordDialog(pinService: _pinService),
+    );
+
+    if (changed == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Edit password updated successfully'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -244,6 +260,50 @@ class _AdminScreenState extends State<AdminScreen> {
                 ),
                 child: const Text('Reset to Default (Rs 18.00)',
                     style: TextStyle(fontSize: 16)),
+              ),
+              const SizedBox(height: 32),
+
+              // ── Edit password section ──
+              Card(
+                elevation: 2,
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.lock_outline,
+                              color: Colors.orange.shade700, size: 24),
+                          const SizedBox(width: 10),
+                          const Text('Edit Password',
+                              style: TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.bold)),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'This password is required to edit customer details.',
+                        style: TextStyle(
+                            fontSize: 13, color: Colors.grey.shade600),
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: _openChangeEditPasswordDialog,
+                          icon: const Icon(Icons.lock_reset),
+                          label: const Text('Change Edit Password'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.orange.shade700,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
               const SizedBox(height: 32),
 
@@ -412,6 +472,130 @@ class _ChangePinDialogState extends State<ChangePinDialog> {
             width: 18,
             child: CircularProgressIndicator(strokeWidth: 2),
           )
+              : const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ChangeEditPasswordDialog extends StatefulWidget {
+  final PinService pinService;
+  const _ChangeEditPasswordDialog({required this.pinService});
+
+  @override
+  State<_ChangeEditPasswordDialog> createState() =>
+      _ChangeEditPasswordDialogState();
+}
+
+class _ChangeEditPasswordDialogState
+    extends State<_ChangeEditPasswordDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _currentCtrl = TextEditingController();
+  final _newCtrl = TextEditingController();
+  final _confirmCtrl = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _currentCtrl.dispose();
+    _newCtrl.dispose();
+    _confirmCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
+
+    final current = _currentCtrl.text.trim();
+    final ok = await widget.pinService.verifyEditPassword(current);
+    if (!mounted) return;
+
+    if (!ok) {
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Current password is wrong'),
+            backgroundColor: Colors.red),
+      );
+      return;
+    }
+
+    await widget.pinService.setEditPassword(_newCtrl.text.trim());
+    if (!mounted) return;
+    Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: const Text('Change Edit Password',
+          style: TextStyle(fontWeight: FontWeight.bold)),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _currentCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Current Password',
+                  border: OutlineInputBorder(),
+                ),
+                validator: (v) =>
+                    (v ?? '').trim().isEmpty ? 'Enter current password' : null,
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _newCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'New Password',
+                  border: OutlineInputBorder(),
+                ),
+                validator: (v) =>
+                    (v ?? '').trim().isEmpty ? 'Enter new password' : null,
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _confirmCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Confirm New Password',
+                  border: OutlineInputBorder(),
+                ),
+                validator: (v) {
+                  if ((v ?? '').trim().isEmpty) return 'Confirm password';
+                  if (v!.trim() != _newCtrl.text.trim()) {
+                    return 'Passwords do not match';
+                  }
+                  return null;
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+            onPressed: _saving ? null : () => Navigator.pop(context, false),
+            child: const Text('Cancel')),
+        ElevatedButton(
+          onPressed: _saving ? null : _save,
+          style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.orange.shade700,
+              foregroundColor: Colors.white),
+          child: _saving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation(Colors.white)))
               : const Text('Save'),
         ),
       ],
